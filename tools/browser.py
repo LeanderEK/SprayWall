@@ -31,11 +31,11 @@ def find_browser() -> str:
 
 
 class Browser:
-    def __init__(self, port: int = 9333, width: int = 390, height: int = 844):
+    def __init__(self, port: int = 9333, width: int = 390, height: int = 844, args: tuple = ()):
         self.profile = tempfile.mkdtemp(prefix="spraywall-browser-")
         self.process = subprocess.Popen(
             [find_browser(), "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={self.profile}",
-             "--no-first-run", "--no-default-browser-check", "--disable-gpu", f"--window-size={width},{height}", "about:blank"],
+             "--no-first-run", "--no-default-browser-check", "--disable-gpu", f"--window-size={width},{height}", *args, "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         self.port = port

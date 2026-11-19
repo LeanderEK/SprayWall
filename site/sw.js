@@ -2,7 +2,7 @@
 // signal afterwards. Run `python tools/stamp.py` after changing any file in this folder: it rewrites the two lines below
 // (the list of files to save, and a version made from their contents) so phones notice the new version.
 
-const VERSION = '4ba8a6b4ea83';
+const VERSION = '238f0fe45af1';
 const ASSETS = [
   "./",
   "./icons/apple-touch-icon.png",
@@ -22,6 +22,8 @@ const ASSETS = [
   "./src/domain/faces.js",
   "./src/domain/holds.js",
   "./src/domain/outline.js",
+  "./src/domain/qr.js",
+  "./src/domain/qrshare.js",
   "./src/domain/roles.js",
   "./src/domain/share.js",
   "./src/domain/sync.js",
@@ -37,6 +39,7 @@ const ASSETS = [
   "./src/ui/facebar.js",
   "./src/ui/importer.js",
   "./src/ui/list.js",
+  "./src/ui/qr.js",
   "./src/ui/sharing.js",
   "./src/ui/syncsheet.js",
   "./src/ui/username.js",
@@ -44,7 +47,10 @@ const ASSETS = [
   "./src/ui/walls.js",
   "./src/ui/wallview.js",
   "./src/update.js",
-  "./styles.css"
+  "./styles.css",
+  "./vendor/README.txt",
+  "./vendor/jsQR.LICENSE.txt",
+  "./vendor/jsQR.js"
 ];
 
 const CACHE = `spraywall-${VERSION}`;

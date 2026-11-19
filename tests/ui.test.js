@@ -5,11 +5,14 @@ import { app } from '../site/src/app.js';
 import { FirestoreRemote } from '../site/src/data/firestore.js';
 import { MemoryStore, Repo } from '../site/src/data/repo.js';
 import { SyncService } from '../site/src/data/sync.js';
-import { parseShare } from '../site/src/domain/share.js';
+import { climbToQrBytes, qrBytesToShare } from '../site/src/domain/qrshare.js';
+import { makeQr, qrPixels } from '../site/src/domain/qr.js';
+import { linkFor, makeShare, packShare, parseShare } from '../site/src/domain/share.js';
 import { Viewport } from '../site/src/domain/viewport.js';
 import { mountEditor } from '../site/src/ui/editor.js';
 import { mountImporter } from '../site/src/ui/importer.js';
 import { mountList } from '../site/src/ui/list.js';
+import { loadReader, openQrScanner, shareFromScan } from '../site/src/ui/qr.js';
 import { openSharingSheet } from '../site/src/ui/sharing.js';
 import { askForAccount } from '../site/src/ui/account.js';
 import { askForUsername } from '../site/src/ui/username.js';
@@ -1448,4 +1451,155 @@ test('viewing or setting a climb: the inside of a lit hold is not washed with it
   assert.ok(ring(PAINT.climb) > 100, 'the ring is still drawn');
   const back = { ...PAINT.climb, tint: 0.16 };
   assert.ok(centre(back)[1] > centre(PAINT.climb)[1] + 3, 'the wash comes back with tint 0.16');
+});
+
+// ---- QR codes ----
+
+/** A QR code as a picture file, the way a photo of one would arrive. */
+async function qrPhoto(bytes, scale = 6) {
+  const { pixels, side } = qrPixels(makeQr(bytes), scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = side;
+  canvas.getContext('2d').putImageData(new ImageData(pixels, side, side), 0, 0);
+  return new File([await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))], 'photo.png', { type: 'image/png' });
+}
+
+/** Pretends the phone has no usable camera (or one that was refused), so a scanner can only be given photos. */
+function withoutCamera(name = 'NotAllowedError') {
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { throw Object.assign(new Error('refused'), { name }); } } });
+  return () => delete navigator.mediaDevices;
+}
+
+const give = (file) => {
+  const input = document.querySelector('.scanner input[type=file]');
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+};
+
+test('qr: a climb\'s share panel offers a QR code, big on white, that a real reader turns back into the climb', async () => {
+  const { repo, root } = await freshApp();
+  await repo.setUsername('zeke');
+  const made = await repo.saveClimb(climbData({ name: 'Swoobap', grade: 6, holds: '1:start,5:hand,9:finish' }));
+  const screen = await mountViewer(root, { id: made.id });
+  click(root.querySelector('[aria-label="Share this climb"]'));
+  assert.ok(buttonWith(topSheet(), 'Show a QR code'), 'the share panel has a QR code button');
+  click(buttonWith(topSheet(), 'Show a QR code'));
+  await wait(100);
+  assert.eq(document.querySelectorAll('.sheet').length, 1, 'the share panel made way for the code');
+  const sheet = topSheet();
+  assert.ok(sheet.querySelector('h2').textContent.includes('Swoobap'));
+  const canvas = sheet.querySelector('canvas.qr-canvas');
+  assert.ok(canvas && canvas.width === canvas.height && canvas.width > 100, 'there is a square picture');
+  const shown = canvas.getBoundingClientRect().width;
+  assert.ok(shown >= 200 && shown <= 400, `it is big (${shown}px)`);
+  const squares = shown / (25 + 8);
+  assert.ok(squares >= 6, `each square is at least 6px across (${squares.toFixed(1)}px)`);
+  const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  assert.eq([...image.data.slice(0, 4)], [255, 255, 255, 255], 'white round it');
+  const found = (await loadReader())(image.data, image.width, image.height, { inversionAttempts: 'dontInvert' });
+  assert.ok(found, 'a reader finds the code on the screen');
+  const parsed = qrBytesToShare(found.binaryData);
+  const [climb] = parsed.climbs;
+  assert.eq([parsed.wallKey, climb.name, climb.grade, climb.author, climb.holds], ['test-wall', 'Swoobap', 6, 'zeke', '1:start,5:hand,9:finish']);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  screen.destroy();
+});
+
+test('qr: a climb with too much in it for a code says so and points to a link or a file', async () => {
+  const { repo, root } = await freshApp();
+  const holds = Array.from({ length: 150 }, (_, i) => `${1000 + i * 7}:${i === 0 ? 'start' : i === 149 ? 'finish' : 'hand'}`).join(',');
+  const made = await repo.saveClimb(climbData({ name: 'Everything', holds }));
+  const screen = await mountViewer(root, { id: made.id });
+  click(root.querySelector('[aria-label="Share this climb"]'));
+  click(buttonWith(topSheet(), 'Show a QR code'));
+  await wait(100);
+  assert.ok(!document.querySelector('.sheet'), 'no code panel');
+  assert.ok(document.querySelector('.toast').textContent.includes('too much in it for a QR code'), document.querySelector('.toast')?.textContent);
+  screen.destroy();
+});
+
+test('qr: Share and import has Scan a QR code; with the camera refused it says how to allow it and still takes a photo', async () => {
+  await freshApp();
+  const restore = withoutCamera('NotAllowedError');
+  await openSharingSheet();
+  assert.ok(buttonWith(topSheet(), 'From a file') || topSheet().textContent.includes('From a file'));
+  click(buttonWith(topSheet(), 'Scan a QR code'));
+  await wait(400);
+  const scanner = document.querySelector('.scanner');
+  assert.ok(scanner && !document.querySelector('.sheet'), 'the camera screen replaced the panel');
+  assert.ok(scanner.querySelector('.scan-status').textContent.includes('camera is not allowed'), scanner.querySelector('.scan-status').textContent);
+  assert.ok(buttonWith(scanner, 'Choose a photo') && buttonWith(scanner, 'Cancel'));
+  assert.ok(scanner.querySelector('.scan-frame').hidden, 'no square to aim at when there is no picture');
+  click(buttonWith(scanner, 'Cancel'));
+  assert.ok(!document.querySelector('.scanner'), 'Cancel closes it');
+  restore();
+  const noCamera = withoutCamera('NotFoundError');
+  const second = await openQrScanner({ onFound: () => {} });
+  assert.ok(document.querySelector('.scan-status').textContent.includes('No camera could be started'));
+  second.close();
+  noCamera();
+});
+
+test('qr: a photo of a code is read and handed on; a photo with no code, and a code that is not a climb, are explained', async () => {
+  const { repo } = await freshApp();
+  const restore = withoutCamera();
+  const found = [];
+  const scanner = await openQrScanner({ onFound: (parsed) => found.push(parsed) });
+  const status = () => document.querySelector('.scan-status').textContent;
+
+  const blank = document.createElement('canvas');
+  blank.width = blank.height = 200;
+  const white = blank.getContext('2d');
+  white.fillStyle = '#fff';
+  white.fillRect(0, 0, 200, 200);
+  give(new File([await new Promise((resolve) => blank.toBlob(resolve, 'image/png'))], 'blank.png', { type: 'image/png' }));
+  await wait(400);
+  assert.ok(status().includes('No QR code was found'), status());
+
+  give(await qrPhoto(new TextEncoder().encode('https://example.com/hello')));
+  await wait(400);
+  assert.ok(status().includes('not a SprayWall climb'), status());
+  assert.ok(document.querySelector('.scanner') && found.length === 0, 'it keeps looking');
+
+  give(await qrPhoto(climbToQrBytes({ key: 'test-wall', name: 'Test wall' }, { name: 'From a photo', grade: 3, author: 'bea', holds: '1:start,2:hand,9:finish' })));
+  await wait(400);
+  assert.ok(!document.querySelector('.scanner'), 'a SprayWall code closes the camera screen');
+  assert.eq(found.length, 1);
+  assert.eq([found[0].wallKey, found[0].climbs[0].name, found[0].climbs[0].author], ['test-wall', 'From a photo', 'bea']);
+  scanner.close();
+  restore();
+  assert.ok(repo);
+});
+
+test('qr: a link that somebody turned into a QR code is accepted too, and anything else is passed over', async () => {
+  const wall = { key: 'test-wall', name: 'Test wall' };
+  const climb = { id: 'b1f3c0de-1111-4222-8333-444455556666', name: 'By link', grade: 2, comment: 'c', author: 'zeke', holds: '1:start,9:finish', createdAt: 1000, updatedAt: 2000 };
+  const link = linkFor('https://example.com/SprayWall/', await packShare(makeShare(wall, [climb])));
+  const parsed = await shareFromScan({ data: link, binaryData: [...new TextEncoder().encode(link)] });
+  assert.eq([parsed.climbs[0].name, parsed.climbs[0].comment], ['By link', 'c'], 'a link keeps its comment');
+  assert.eq(await shareFromScan({ data: 'https://example.com', binaryData: [...new TextEncoder().encode('https://example.com')] }), null);
+});
+
+test('qr: a scanned climb goes through the review screen, is imported once, and scanning it again says you have it', async () => {
+  const { repo, root, visits } = await freshApp();
+  app.pending = qrBytesToShare(climbToQrBytes({ key: 'test-wall', name: 'Test wall' }, { name: 'Scanned', grade: 5, author: 'zeke', holds: '1:start,5:hand,9:finish' }));
+  const screen = await mountImporter(root, { payload: null });
+  assert.ok(root.textContent.includes('Scanned') && root.textContent.includes('by zeke') && root.textContent.includes('New'), root.textContent);
+  const importButton = buttonWith(root, 'Import 1 climb');
+  assert.ok(importButton && !importButton.disabled);
+  click(importButton);
+  await wait(200);
+  const [climb] = await repo.listClimbs('test-wall');
+  assert.eq([climb.name, climb.grade, climb.author, climb.holds, climb.comment], ['Scanned', 5, 'zeke', '1:start,5:hand,9:finish', '']);
+  assert.ok(visits.some(([kind, path]) => kind === 'replace' && path === `/climb/${climb.id}`), 'it opens the new climb');
+  screen.destroy();
+  root.replaceChildren();
+
+  app.pending = qrBytesToShare(climbToQrBytes({ key: 'test-wall', name: 'Test wall' }, { name: 'Scanned', grade: 5, author: 'zeke', holds: '1:start,5:hand,9:finish' }));
+  const again = await mountImporter(root, { payload: null });
+  assert.ok(root.textContent.includes('You already have this'), root.textContent);
+  assert.ok(buttonWith(root, 'Nothing new to import').disabled);
+  again.destroy();
 });

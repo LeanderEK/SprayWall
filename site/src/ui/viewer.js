@@ -5,6 +5,7 @@ import { SyncError } from '../domain/sync.js';
 import { confirmDialog, h, icon, iconButton, openSheet, stars, toast } from './dom.js';
 import { appBar } from './list.js';
 import { copyClimbLink, shareClimbFile, shareClimbLink } from './sharing.js';
+import { showClimbQr } from './qr.js';
 import { askForAccount } from './account.js';
 import { FaceBar } from './facebar.js';
 import { openSyncSheet } from './syncsheet.js';
@@ -216,7 +217,7 @@ export async function mountViewer(root, { id }) {
     const climb = current();
     let sheet;
     const item = (label, run) => h('button', { type: 'button', class: 'btn wide', onclick: async () => { sheet.close(); await run(climb, wall); } }, label);
-    sheet = openSheet(`Share “${climb.name}”`, h('div', { class: 'sheet-body' }, item('Share a link', shareClimbLink), item('Copy the link', copyClimbLink), item('Share as a file', shareClimbFile), h('p', { class: 'note' }, 'A link or file carries the climb itself, so it works without the internet. The other person needs this wall (the same wall pack) in their app first.')));
+    sheet = openSheet(`Share “${climb.name}”`, h('div', { class: 'sheet-body' }, item('Show a QR code', showClimbQr), item('Share a link', shareClimbLink), item('Copy the link', copyClimbLink), item('Share as a file', shareClimbFile), h('p', { class: 'note' }, 'A QR code, link or file carries the climb itself, so it works without the internet. The other person needs this wall (the same wall pack) in their app first.')));
   }
 
   async function remove() {

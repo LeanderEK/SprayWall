@@ -3,6 +3,7 @@ import { makeShare, packShare, parseShare, linkFor, shareToText, ShareError, unp
 import { confirmDialog, copyText, filePickerButton, h, isIos, isStandalone, openSheet, promptDialog, shareFile, shareLink, toast } from './dom.js';
 import { askForAccount } from './account.js';
 import { openSyncSheet, syncStatusText } from './syncsheet.js';
+import { openQrScanner } from './qr.js';
 
 // Everything about getting climbs to and from other people: files, links, pasted links, and a backup of everything.
 
@@ -126,7 +127,7 @@ export async function openSharingSheet() {
           canChange ? null : h('p', { class: 'note' }, 'You have uploaded climbs under this username, so it can no longer be changed.'),
         ],
     h('h3', {}, 'Import climbs'),
-    h('div', { class: 'row-buttons' }, filePickerButton('From a file', { accept: '.json,application/json,.spraywall', multiple: true, onFiles: (files) => { sheet.close(); importFiles(files); } })),
+    h('div', { class: 'row-buttons' }, filePickerButton('From a file', { accept: '.json,application/json,.spraywall', multiple: true, onFiles: (files) => { sheet.close(); importFiles(files); } }), h('button', { type: 'button', class: 'btn', onclick: () => { sheet.close(); openQrScanner({ onFound: reviewImport }); } }, 'Scan a QR code')),
     h('label', { class: 'field-label' }, 'Or paste a link', pasteBox),
     h('p', { class: 'note' }, 'A SprayWall link is what a friend gets when they open a climb and tap Share, then Share a link. It holds the climb itself, so pasting it here adds that climb to your list.'),
     h('div', { class: 'row-buttons' }, h('button', { type: 'button', class: 'btn', onclick: openPasted }, 'Open pasted link')),

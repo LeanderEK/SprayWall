@@ -407,6 +407,7 @@ export class Repo {
       if (!mine) status = 'new';
       else if (mine.deletedAt) status = climb.updatedAt > mine.deletedAt ? 'new' : 'deleted';
       else if (mine.publishedAt) status = 'same'; // on a shared board, so it is final
+      else if (parsed.contentIds) status = 'same'; // from a QR code: the id is made from what is in it, so a climb with that id is this climb
       else if (climb.updatedAt > mine.updatedAt) status = 'update';
       else if (climb.updatedAt === mine.updatedAt) status = 'same';
       else status = 'older';

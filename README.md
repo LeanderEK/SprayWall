@@ -118,8 +118,13 @@ There are two ways, and you can use either or both.
 4. New climbs from friends arrive by themselves whenever the app is open and you have a connection (you can also tap
    **Check for new climbs** in the Sync panel).
 
-**B. A link or a file (no account or board needed)**
+**B. A QR code, a link or a file (no account or board needed)**
 
+* **QR code:** open a climb, tap the **share** button, then **Show a QR code**. Your friend taps the share icon on the list, then
+  **Scan a QR code**, and points their camera at your screen. The climb appears on the review screen; they tap **Import**. The code is
+  kept as small and simple as possible so it is easy to read: it holds the name, grade, holds and who set the climb, but **not the
+  comment**. If the camera cannot be used (or was refused), **Choose a photo** reads a picture of a code instead. Scanning the same
+  code again says you already have it.
 * Open a climb and tap the **share** button: **Share a link**, **Copy the link** or **Share as a file**. The other person needs the
   same wall in their app. They open the link, look it over on the review screen, and tap **Import**.
 * Share icon → **Share all as a file** saves everything on the wall as one file: a handy **backup**.
@@ -151,7 +156,8 @@ There are two ways, and you can use either or both.
  your sign-in, board codes
 ```
 
-* **The app** is a set of plain web files (JavaScript, no frameworks, no build step, no server code of ours). GitHub Pages
+* **The app** is a set of plain web files (JavaScript, no frameworks, no build step, no server code of ours; the one piece of
+  outside code is a QR *reader*, see [`site/vendor/`](site/vendor/README.txt)). GitHub Pages
   serves them; a *service worker* saves a complete copy on your device so it opens offline.
 * **Your device** keeps everything personal in the browser's database (IndexedDB): the wall photo and holds, all climbs
   (drafts and uploaded), your ratings, sent marks, username and sign-in, and the codes of boards you joined.
@@ -223,6 +229,23 @@ is shared only with friends. **The AV board's code is public on purpose** (so th
 it an open board: anyone can make an account and upload climbs there, and an uploaded climb is permanent. If an unwanted climb gets
 in, only the project owner can remove it, in the Firebase console (Firestore Database → Data). If the AV board were ever
 flooded, the owner can start a new board and put its code in `site/src/defaults.js`.
+
+### QR codes
+
+A QR code of a climb is made **inside the app** ([`domain/qr.js`](site/src/domain/qr.js), no library) from a short run of bytes
+([`domain/qrshare.js`](site/src/domain/qrshare.js)): a marker byte, the wall's key, the grade, the name, who set it, and the
+holds (each hold is one or two bytes). The comment, the dates and the climb's own id are left out, so a typical climb is 40 to
+65 bytes and a code of 29 to 33 squares across. Fewer squares means bigger squares on the screen, which is what makes a code easy
+to read. The code is the **smallest size that holds the bytes**, with as much error correction as fits in that same size, drawn
+black on white with whole pixels for every square.
+
+Reading uses [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0, kept unchanged in `site/vendor/`; it is only loaded when
+**Scan a QR code** is opened, and it is saved for offline use like everything else). The camera needs the page to be on https
+(GitHub Pages is) and your permission. The id of a scanned climb is made from the bytes of its code, so scanning the same code twice
+finds the first copy instead of making a second, and a copy you have edited since is never overwritten. A QR code that holds a
+SprayWall *link* (made by something else) is accepted too. The codes are for SprayWall's own scanner: a phone's camera app will
+not open one. Every size and level the app can make is read back byte for byte by jsQR in the tests, and `tools/qr_check.py` feeds
+a pretend camera into the real scanner.
 
 ### Offline and updates
 
@@ -400,7 +423,8 @@ Passwords cannot be reset (no real email addresses are used). To free a username
 ```
 site/            the app itself (this is all that is served)
   index.html, styles.css, manifest.webmanifest, sw.js (offline copy), icons/
-  src/domain/    pure logic: holds, climbs, usernames, sharing format, wall packs, board codes
+  vendor/        outside code kept unchanged (the jsQR reader) with its licence
+  src/domain/    pure logic: holds, climbs, usernames, sharing format, QR codes, wall packs, board codes
   src/data/      saving (IndexedDB), the database client (firestore.js), syncing (sync.js), wall import
   src/ui/        the screens (facebar.js is the map and face buttons of a long wall)
   src/sync-config.js   the Firebase project values
@@ -421,9 +445,10 @@ in `tools/.venv` with `pip install websocket-client` first.
 | Command | What it does |
 | --- | --- |
 | `python tools/serve.py` | try the app at http://localhost:8080/site/ (tests at /tests/). `--lan` serves only the app to your Wi-Fi |
-| `tools\.venv\Scripts\python.exe tools\run_tests.py` | all unit and screen tests (127 + 55) |
+| `tools\.venv\Scripts\python.exe tools\run_tests.py` | all unit and screen tests (140 + 62) |
 | `... tools\offline_check.py` | installs the app, switches the server off, proves it still works, and tests updates |
 | `... tools\share_check.py` | three separate browser profiles share a link and a file |
+| `... tools\qr_check.py` | a pretend camera plays a video of a made QR code into the real scanner, which must find it, review it and import the climb |
 | `... tools\first_run_check.py` | against the **real** project: a brand-new phone opens the app and is asked nothing, the AV wall and board are set up by themselves with no account (read-only on the board), and an account made afterwards works; the test account is removed |
 | `... tools\firebase_check.py` | against the **real** Firebase project: accounts, uploads, "no editing or deleting", no uploading under another name, reading with no account but no writing. Makes two test accounts and removes them again; leaves a test board |
 | `python tools/stamp.py` | rewrites the offline file list and version (the publishing workflow also does this) |

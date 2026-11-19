@@ -228,6 +228,21 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 8px 0; }
 .dialog.account .field { margin: 0 0 10px; }
 .dialog-actions.spread { flex-wrap: wrap; justify-content: space-between; align-items: center; }
 
+/* QR codes: shown big on white, and the full-screen camera that reads them */
+.qr-body { text-align: center; }
+.qr-card { display: inline-block; background: #fff; padding: 8px; border-radius: 12px; margin: 4px 0 8px; line-height: 0; }
+.qr-canvas { display: block; image-rendering: pixelated; }
+.qr-body .note { text-align: left; }
+.scanner { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; background: #000; color: #fff; padding-top: env(safe-area-inset-top); }
+.scan-top { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px; }
+.scan-top h2 { margin: 8px 0; }
+.scan-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #000; }
+.scan-video { width: 100%; height: 100%; object-fit: cover; }
+.scan-frame { position: absolute; inset: 0; margin: auto; width: 68%; max-width: 360px; aspect-ratio: 1; max-height: 80%; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 20px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.4); pointer-events: none; }
+.scan-bottom { padding: 12px 16px calc(16px + var(--safe-bottom)); text-align: center; }
+.scan-status { margin: 0 0 8px; min-height: 2.6em; color: #fff; }
+.scan-bottom .row-buttons { justify-content: center; }
+
 /* the sync sheet */
 .board-code-label { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .board-code { font: 600 24px/1.3 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 1px; margin: 2px 0 8px; user-select: all; -webkit-user-select: all; }

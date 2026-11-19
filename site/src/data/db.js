@@ -11,6 +11,13 @@ const done = (request) =>
     request.onerror = () => reject(request.error);
   });
 
+/** Waits until the browser has really saved a write. (A request can succeed a moment before its transaction is committed, and a page that closes in between loses the write.) */
+const committed = (transaction) =>
+  new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error || new Error('The save was cancelled.'));
+  });
+
 export class IdbStore {
   constructor(db) {
     this.db = db;
@@ -45,11 +52,15 @@ export class IdbStore {
   }
 
   async put(table, value) {
-    await done(this.#table(table, 'readwrite').put(value));
+    const transaction = this.db.transaction(table, 'readwrite');
+    transaction.objectStore(table).put(value);
+    await committed(transaction);
   }
 
   async remove(table, key) {
-    await done(this.#table(table, 'readwrite').delete(key));
+    const transaction = this.db.transaction(table, 'readwrite');
+    transaction.objectStore(table).delete(key);
+    await committed(transaction);
   }
 
   all(table) {
