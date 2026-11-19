@@ -1,6 +1,7 @@
 """Proves QR sharing end to end with a pretend camera: a made QR code goes in as video and the real scanner has to find it.
 
-    tools\\.venv\\Scripts\\python.exe tools\\qr_check.py
+    tools\\.venv\\Scripts\\python.exe tools\\qr_check.py                                    (the app on this computer)
+    tools\\.venv\\Scripts\\python.exe tools\\qr_check.py https://leanderek.github.io/SprayWall/    (the published app)
 
 For each size of code on the camera picture, a throwaway Chrome is started with a fake camera that plays a video of a QR code made
 by the app's own code (a climb on the AV wall). A fresh app on that "phone" has the wall; it opens Share and import, taps Scan a
@@ -117,13 +118,15 @@ def scenario(scale, base):
 
 
 def main():
-    server = Server(8098).start()
-    base = "http://localhost:8098/site/?nosw=1&nosync"
+    live = sys.argv[1] if len(sys.argv) > 1 else None  # the address of a published copy, to check that instead
+    server = None if live else Server(8098).start()
+    base = (live.split("?")[0].split("#")[0] + "?nosw=1&nosync") if live else "http://localhost:8098/site/?nosw=1&nosync"
     try:
         for scale in (8, 5):
             scenario(scale, base)
     finally:
-        server.stop()
+        if server:
+            server.stop()
     print("ALL OK" if not problems else f"{len(problems)} PROBLEM(S)")
     return 1 if problems else 0
 
