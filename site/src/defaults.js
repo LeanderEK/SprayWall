@@ -27,5 +27,5 @@ export const FIRST_MEMORY = { wall: 'defaults:wall', board: 'defaults:board' };
 // because hold numbers do not change.
 export const DEFAULTS = {
   wall: { key: 'av-wall-2', pack: 'wall/av-wall-2.zip', version: 1, after: 'av-wall' },
-  board: null,
+  board: { wallKey: 'av-wall-2', code: '7e3c-9h2a-gsvc-bsuk' },
 };
