@@ -1,5 +1,5 @@
 import { USERNAME_HELP, cleanUsername, isUploaded, sameName, usernameProblem } from '../domain/climbs.js';
-import { MEMORY } from '../defaults.js';
+import { memoryFor } from '../defaults.js';
 import { boardFits } from '../domain/wallpack.js';
 import { SyncError, cleanPassword, cleanRemote, makeBoardCode, parseBoardCode, passwordProblem, stampValue, toRecord } from '../domain/sync.js';
 
@@ -159,7 +159,7 @@ export class SyncService {
   /** Stops using the board on this phone. Its climbs stay here (uploaded ones stay uploaded). It is not joined again by itself. */
   async stop(wallKey) {
     await this.repo.setSyncSetup(wallKey, undefined);
-    await this.repo.setMetaQuietly(MEMORY.board, 'stopped');
+    await this.repo.setMetaQuietly(memoryFor(wallKey).board, 'stopped');
     this.states.delete(wallKey);
     for (const listener of this.listeners) listener(wallKey);
   }

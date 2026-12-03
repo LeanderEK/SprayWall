@@ -173,6 +173,7 @@ function setUpDefaults({ first }) {
       // A phone that has an older AV wall gets the new pack in the background, without holding up the app or showing the setting up screen.
       if (result.wall === 'had') refreshDefaultWall({ repo: app.repo }).then((outcome) => outcome === 'updated' && toast('The AV wall has been updated.')).catch(() => {});
       if (result.problem) toast(`${result.problem} It will try again next time, or use Walls → Get the AV wall.`);
+      else if (first && result.wall === 'imported' && (await app.repo.listWalls()).length > 1) toast('The new AV wall is here. Your other walls and their climbs are under Walls.');
       else if (first && result.wall === 'imported') toast(result.board === 'joined' ? 'The AV wall and its shared climbs are ready.' : 'The AV wall is ready.');
     } catch (error) {
       console.error(error);

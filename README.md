@@ -56,11 +56,15 @@ screen downloads the **AV wall** and adds it, and **joins the AV board**, so eve
 uploaded is already in your list (no account needed to read them). That takes a few seconds, once. If there was no connection it says so and tries again next time;
 you can also tap the **mountain icon** (Walls) and **Get the AV wall**.
 
+* **The holds were all changed in December 2026.** The new setup is a wall of its own, **AV wall (Dec 2026)**, with its own shared
+  board. A phone that had the old **AV wall** keeps it, with its climbs and its board, and gets the new one added the next time it
+  opens (the new one is shown; switch under **Walls**).
 * If you do not want the wall, delete it under Walls (the bin) and it will not come back by itself. Add your own wall next to it
-  with **Import wall pack** (see [part 3](#3-making-a-wall-of-your-own)).
+  with **Import wall pack** (see [part 3](#3-making-a-wall-of-your-own)). A phone that had deleted the old AV wall is not given the
+  new one by itself.
 * If you leave the board (**Sync with friends → Stop syncing on this phone**) you are not put back in it.
-* The files are also at https://leanderek.github.io/SprayWall/wall/get.html if you ever want them: `av-wall.zip` for **Import wall
-  pack**, and `my-climbs.spraywall.json`, a few starter climbs (share icon → **From a file**).
+* The files are also at https://leanderek.github.io/SprayWall/wall/get.html if you ever want them: `av-wall-2.zip` for **Import wall
+  pack** (the old wall and a few climbs set on it are there too).
 
 ### Find and view climbs
 
@@ -169,7 +173,7 @@ There are two ways, and you can use either or both.
 | | Where | Who can see it |
 | --- | --- | --- |
 | This source code, tests, tools, README, the database rules | GitHub (public repository) | everyone |
-| The AV wall pack (`wall/av-wall.zip`, a reduced photo with no location data) and starter climbs | GitHub and the website | everyone |
+| The AV wall packs (`wall/av-wall-2.zip` and the older `wall/av-wall.zip`: reduced photos with no location data) and the old wall's starter climbs | GitHub and the website | everyone |
 | The Firebase project id and web API key (`site/src/sync-config.js`) | GitHub | everyone. They are **not secrets**: every phone running the app needs them. The rules decide who may do what |
 | The AV board's code (`site/src/defaults.js`) | GitHub | everyone, **on purpose**: the AV board is open to anyone who installs the app. Boards you start yourself have secret codes |
 | Accounts (usernames; passwords are held by Google) | Firebase | the project owner sees usernames; nobody sees passwords |
@@ -181,7 +185,10 @@ There are two ways, and you can use either or both.
 
 * A **wall pack** is a `.zip` with a photo and a `holds.json` (see [part 3](#3-making-a-wall-of-your-own)). Importing it saves
   the photo (shrunk to at most 2600 pixels on its long side) and the hold map on your device. Each wall has a **key** such as
-  `av-wall`; importing a pack with the same key again updates that wall in place and keeps its climbs.
+  `av-wall-2`; importing a pack with the same key again updates that wall in place and keeps its climbs.
+* **When every hold on a wall is changed** (a reset), make the new setup a new wall with a new key, new hold numbers and a new
+  board, instead of replacing the old pack: climbs point at hold numbers, so old climbs would otherwise light the wrong holds or none.
+  `site/src/defaults.js` says which wall new installs get, and `after` names the one before it.
 * A **climb** is just a list of hold numbers and what each is used for, for example `62:finish,101:hand,468:start,545:foot`,
   plus a name, grade (V0 to V17 or none), comment, author and dates. It points at holds by number, which is why hold numbers
   must never change once climbs exist.
@@ -293,7 +300,7 @@ You need the **centre of every hold** in pixels on the photo (and optionally its
 
 * **By hand**: open the photo in any editor that shows pixel coordinates (Paint, Photoshop, GIMP, Preview, an online tool) and note the
   centre of each hold. Slow, but fine for a small wall.
-* **With software**: any tool that finds blobs of colour or a segmentation model can produce them. The AV wall's 525 holds
+* **With software**: any tool that finds blobs of colour or a segmentation model can produce them. The AV wall's 453 holds
   were found with Meta's *Segment Anything* model on the straightened photo, then cleaned up by hand in a small editor (to add
   missed holds, delete shadows, redraw bad outlines). Those tools live in the author's separate Android project, not in this
   repository, but the result is just numbers in a file, so anything that can produce a list of positions works.
@@ -445,7 +452,7 @@ in `tools/.venv` with `pip install websocket-client` first.
 | Command | What it does |
 | --- | --- |
 | `python tools/serve.py` | try the app at http://localhost:8080/site/ (tests at /tests/). `--lan` serves only the app to your Wi-Fi |
-| `tools\.venv\Scripts\python.exe tools\run_tests.py` | all unit and screen tests (140 + 62) |
+| `tools\.venv\Scripts\python.exe tools\run_tests.py` | all unit and screen tests (142 + 62) |
 | `... tools\offline_check.py` | installs the app, switches the server off, proves it still works, and tests updates |
 | `... tools\share_check.py` | three separate browser profiles share a link and a file |
 | `... tools\qr_check.py` | a pretend camera plays a video of a made QR code into the real scanner, which must find it, review it and import the climb |

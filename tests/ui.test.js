@@ -2,6 +2,7 @@ import { assert, test } from './harness.js';
 import { FakeFirebase } from './fakefirebase.js';
 import { drag, pinch, tap } from './touch.js';
 import { app } from '../site/src/app.js';
+import { DEFAULTS, memoryFor } from '../site/src/defaults.js';
 import { FirestoreRemote } from '../site/src/data/firestore.js';
 import { MemoryStore, Repo } from '../site/src/data/repo.js';
 import { SyncService } from '../site/src/data/sync.js';
@@ -947,18 +948,18 @@ test('walls: Get the AV wall downloads and adds it, then the button goes away', 
   const asked = [];
   app.setupHooks = {
     fetchPack: async (url) => { asked.push(url); return new Blob(['a zip']); },
-    importPack: async (blob, theRepo) => theRepo.saveWall({ ...(await testWall()), key: 'av-wall', name: 'AV wall' }),
+    importPack: async (blob, theRepo) => theRepo.saveWall({ ...(await testWall()), key: DEFAULTS.wall.key, name: 'AV wall (Dec 2026)' }),
   };
   const screen = await mountWalls(root);
   const button = buttonWith(root, 'Get the AV wall');
   assert.ok(button && !button.hidden, 'with no AV wall on the phone the button is there');
   click(button);
   await wait(500);
-  assert.eq(asked, ['wall/av-wall.pack'.replace('.pack', '.zip')]);
-  assert.eq((await repo.getWall('av-wall')).name, 'AV wall');
+  assert.eq(asked, [DEFAULTS.wall.pack]);
+  assert.eq((await repo.getWall(DEFAULTS.wall.key)).name, 'AV wall (Dec 2026)');
   assert.ok(buttonWith(root, 'Get the AV wall').hidden, 'and once it is there the button goes');
   assert.ok(document.querySelector('.toast').textContent.includes('Added AV wall'), document.querySelector('.toast').textContent);
-  assert.ok(await repo.getMeta('defaults:wall'), 'it is remembered, so a deleted wall is not added again by itself');
+  assert.ok(await repo.getMeta(memoryFor(DEFAULTS.wall.key).wall), 'it is remembered, so a deleted wall is not added again by itself');
   screen.destroy();
   app.setupHooks = {};
 });

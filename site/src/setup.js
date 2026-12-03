@@ -1,5 +1,5 @@
 import { cleanUsername } from './domain/climbs.js';
-import { DEFAULTS, MEMORY } from './defaults.js';
+import { DEFAULTS, FIRST_MEMORY, memoryFor } from './defaults.js';
 import { importWallPack } from './data/wallimport.js';
 
 // What happens when the app opens: working out who you are, then putting the default wall and board in place (defaults.js).
@@ -52,8 +52,9 @@ export async function installDefaultWall({ repo, config = DEFAULTS, fetchPack = 
   }
   progress('Adding the AV wall…');
   const { wall } = await importPack(pack, repo);
-  await repo.setMetaQuietly(MEMORY.wall, true);
-  if (config.wall.version) await repo.setMetaQuietly(MEMORY.wallVersion, config.wall.version);
+  const memory = memoryFor(config.wall.key);
+  await repo.setMetaQuietly(memory.wall, true);
+  if (config.wall.version) await repo.setMetaQuietly(memory.wallVersion, config.wall.version);
   return wall;
 }
 
@@ -70,7 +71,8 @@ export async function refreshDefaultWall({ repo, config = DEFAULTS, fetchPack = 
   if (!version) return 'current';
   const wall = await repo.getWall(config.wall.key);
   if (!wall) return 'current';
-  const had = await repo.getMeta(MEMORY.wallVersion);
+  const memory = memoryFor(config.wall.key);
+  const had = await repo.getMeta(memory.wallVersion);
   if (had >= version) return 'current';
   if (!(had < version) && !config.wall.replaces?.(wall)) return 'current';
   const before = await repo.activeWall();
@@ -80,7 +82,7 @@ export async function refreshDefaultWall({ repo, config = DEFAULTS, fetchPack = 
     return 'failed';
   }
   if (before && before.key !== config.wall.key) await repo.setActiveWall(before.key);
-  await repo.setMetaQuietly(MEMORY.wallVersion, version);
+  await repo.setMetaQuietly(memory.wallVersion, version);
   return 'updated';
 }
 
@@ -88,18 +90,23 @@ export async function refreshDefaultWall({ repo, config = DEFAULTS, fetchPack = 
  * Puts the default wall and board in place, once. It is safe to call whenever something changes (it is called when the app opens
  * and again after signing in), because each step only happens if it has not been done:
  *   - the wall is downloaded and imported unless this phone has it, or has had it (so a wall you deleted does not come back);
+ *     a phone that deleted the default wall before this one (`config.wall.after`) is not given this one either;
  *   - the board is joined once there is a wall (no account is needed to read it), unless this phone already has a board for it,
- *     or you stopped using one (so leaving the board is final).
+ *     or you stopped using one (so leaving the board is final, also the board of the default wall before this one).
  * Returns { wall, board, problem }: wall is 'had', 'imported', 'failed' or 'skipped'; board is 'had', 'joined', 'stopped',
  * 'failed' or 'skipped'.
  */
 export async function ensureDefaults({ repo, sync, config = DEFAULTS, fetchPack, importPack, progress = () => {} }) {
   const result = { wall: 'skipped', board: 'skipped', problem: '' };
+  const memory = memoryFor(config.wall.key);
+  const before = config.wall.after;
   let wall = await repo.getWall(config.wall.key);
   if (wall) {
-    await repo.setMetaQuietly(MEMORY.wall, true);
+    await repo.setMetaQuietly(memory.wall, true);
     result.wall = 'had';
-  } else if (!(await repo.getMeta(MEMORY.wall))) {
+  } else if (before && (await repo.getMeta(FIRST_MEMORY.wall)) && !(await repo.getWall(before))) {
+    await repo.setMetaQuietly(memory.wall, true); // they removed the earlier default wall, so this one is not forced on them
+  } else if (!(await repo.getMeta(memory.wall))) {
     try {
       wall = await installDefaultWall({ repo, config, fetchPack, importPack, progress });
       result.wall = 'imported';
@@ -110,20 +117,25 @@ export async function ensureDefaults({ repo, sync, config = DEFAULTS, fetchPack,
     }
   }
   if (!wall || !config.board || !sync?.available) return result;
-  const memory = await repo.getMeta(MEMORY.board);
-  if (memory) {
-    result.board = memory === 'stopped' ? 'stopped' : 'had';
+  const joined = await repo.getMeta(memory.board);
+  if (joined) {
+    result.board = joined === 'stopped' ? 'stopped' : 'had';
     return result;
   }
   if (await repo.getSyncSetup(wall.key)) {
-    await repo.setMetaQuietly(MEMORY.board, 'done');
+    await repo.setMetaQuietly(memory.board, 'done');
     result.board = 'had';
+    return result;
+  }
+  if (before && (await repo.getMeta(FIRST_MEMORY.board)) === 'stopped' && !(await repo.getSyncSetup(before))) {
+    await repo.setMetaQuietly(memory.board, 'stopped'); // they left the earlier board
+    result.board = 'stopped';
     return result;
   }
   progress('Joining the AV board…');
   try {
     await sync.joinBoard(wall.key, config.board.code);
-    await repo.setMetaQuietly(MEMORY.board, 'done');
+    await repo.setMetaQuietly(memory.board, 'done');
     result.board = 'joined';
   } catch (error) {
     result.board = 'failed';

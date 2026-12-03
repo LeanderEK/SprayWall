@@ -3,7 +3,7 @@ import { FakeFirebase } from './fakefirebase.js';
 import { FirestoreRemote } from '../site/src/data/firestore.js';
 import { MemoryStore, Repo } from '../site/src/data/repo.js';
 import { SyncService } from '../site/src/data/sync.js';
-import { DEFAULTS, MEMORY } from '../site/src/defaults.js';
+import { DEFAULTS, FIRST_MEMORY, memoryFor } from '../site/src/defaults.js';
 import { parseBoardCode } from '../site/src/domain/sync.js';
 import { isFirstAvWall } from '../site/src/domain/wallpack.js';
 import { downloadPack, ensureDefaults, ensureIdentity, installDefaultWall, refreshDefaultWall } from '../site/src/setup.js';
@@ -55,11 +55,13 @@ async function boardWithOneClimb(backend) {
 
 const config = (code) => ({ wall: { key: 'av-wall', pack: 'wall/av-wall.zip' }, board: { wallKey: 'av-wall', code } });
 
-test('defaults: the app is set up for the AV wall and its open board', () => {
-  assert.eq([DEFAULTS.wall.key, DEFAULTS.wall.pack, DEFAULTS.wall.version], ['av-wall', 'wall/av-wall.zip', 2]);
-  assert.ok(DEFAULTS.wall.replaces === isFirstAvWall);
-  assert.eq(DEFAULTS.board.wallKey, 'av-wall');
-  assert.eq(parseBoardCode(DEFAULTS.board.code), 'mh6gp7rt2aajh5jp', 'the board code is a valid code');
+test('defaults: the app is set up for the new AV wall, as a wall of its own after the first one', () => {
+  assert.eq([DEFAULTS.wall.key, DEFAULTS.wall.pack, DEFAULTS.wall.version, DEFAULTS.wall.after], ['av-wall-2', 'wall/av-wall-2.zip', 1, 'av-wall']);
+  if (DEFAULTS.board) {
+    assert.eq(DEFAULTS.board.wallKey, 'av-wall-2');
+    assert.ok(parseBoardCode(DEFAULTS.board.code), 'the board code is a valid code');
+    assert.ok(parseBoardCode(DEFAULTS.board.code) !== 'mh6gp7rt2aajh5jp', 'not the board of the first wall');
+  }
 });
 
 // ---- who you are ----
@@ -174,7 +176,7 @@ test('defaults: with no connection nothing is lost: it says so and tries again n
   let result = await ensureDefaults({ repo, sync, config: config(code), fetchPack: failing, importPack: good.importPack });
   assert.eq(result.wall, 'failed');
   assert.ok(result.problem.includes('Could not download the wall'), result.problem);
-  assert.eq(await repo.getMeta(MEMORY.wall), undefined, 'not marked as done');
+  assert.eq(await repo.getMeta(memoryFor('av-wall').wall), undefined, 'not marked as done');
   result = await ensureDefaults({ repo, sync, config: config(code), ...good });
   assert.eq([result.wall, result.board], ['imported', 'joined']);
 
@@ -184,7 +186,7 @@ test('defaults: with no connection nothing is lost: it says so and tries again n
   result = await ensureDefaults({ repo: second.repo, sync: second.sync, config: config('abcd-efgh-jkmn-pqrs'), ...good });
   assert.eq([result.wall, result.board], ['imported', 'failed']);
   assert.ok(result.problem.includes('no board with that code'), result.problem);
-  assert.eq(await second.repo.getMeta(MEMORY.board), undefined);
+  assert.eq(await second.repo.getMeta(memoryFor('av-wall').board), undefined);
   result = await ensureDefaults({ repo: second.repo, sync: second.sync, config: config(code), ...good });
   assert.eq(result.board, 'joined');
 });
@@ -208,13 +210,90 @@ test('defaults: with no Firebase the wall is still set up, and there is no board
   assert.eq([result.wall, result.board], ['imported', 'skipped']);
 });
 
-test('defaults: the real wall pack downloads from the site and imports with its 525 holds', async () => {
+test('defaults: the real default wall pack downloads from the site and imports with its 453 holds', async () => {
   const { repo, sync } = freshPhone(null);
-  const result = await ensureDefaults({ repo, sync, config: config('mh6g-p7rt-2aaj-h5jp'), fetchPack: () => downloadPack('/wall/av-wall.zip') });
-  assert.eq(result.wall, 'imported');
-  const wall = await repo.getWall('av-wall');
-  assert.eq([wall.name, wall.holds.length, wall.imageWidth > 1000], ['AV wall', 525, true]);
+  const result = await ensureDefaults({ repo, sync, config: { wall: DEFAULTS.wall, board: null }, fetchPack: () => downloadPack('/' + DEFAULTS.wall.pack) });
+  assert.eq([result.wall, result.problem], ['imported', '']);
+  const wall = await repo.getWall('av-wall-2');
+  assert.eq([wall.name, wall.holds.length, wall.imageWidth > 1000], ['AV wall (Dec 2026)', 453, true]);
+  assert.ok(Math.min(...wall.holds.map((hold) => hold.id)) > 1000, 'no hold number of the first wall is used again');
   await assert.rejects(downloadPack('/wall/no-such-pack.zip'), 'the download failed (404)');
+});
+
+// ---- a reset wall is a new wall: phones keep the first one and get the new one as well ----
+
+const NEXT_WALL = { key: 'av-wall-2', name: 'AV wall (Dec 2026)', image: null, imageWidth: 10, imageHeight: 10, holds: [{ id: 1002, x: 0.5, y: 0.5, r: 0.02, outline: null }], angle: null };
+const nextConfig = (code) => ({ wall: { key: 'av-wall-2', pack: 'wall/av-wall-2.zip', version: 1, after: 'av-wall' }, board: code ? { wallKey: 'av-wall-2', code } : null });
+const nextStubs = (log = []) => ({
+  log,
+  fetchPack: async (url) => { log.push(`download ${url}`); return new Blob(['a zip']); },
+  importPack: async (blob, repo) => { log.push('import'); return repo.saveWall(NEXT_WALL); },
+});
+
+/** The first wall's board and a board for the new wall, each with a climb made by somebody else. */
+async function twoBoards(backend) {
+  const first = await boardWithOneClimb(backend);
+  const other = freshPhone(backend);
+  await other.repo.saveWall(NEXT_WALL);
+  await other.sync.signUp('nina', 'nina-password');
+  const second = await other.sync.createBoard('av-wall-2');
+  const climb = await other.repo.saveClimb({ wallKey: 'av-wall-2', name: 'On the new board', grade: 2, comment: '', holds: '1002:start' });
+  await other.sync.upload(climb.id);
+  tick(backend);
+  return { first, second };
+}
+
+/** A phone as the app left it while the first wall was the default: the wall, its board, and what it remembered. */
+async function phoneWithFirstWall(backend, code) {
+  const phone = freshPhone(backend);
+  await phone.repo.saveWall(WALL);
+  if (code) await phone.sync.joinBoard('av-wall', code);
+  await phone.repo.setMetaQuietly(FIRST_MEMORY.wall, true);
+  if (code) await phone.repo.setMetaQuietly(FIRST_MEMORY.board, 'done');
+  return phone;
+}
+
+test('new wall: a phone with the first wall keeps it, its climbs and its board, and gets the new wall and board as well, once', async () => {
+  const backend = new FakeFirebase();
+  const codes = await twoBoards(backend);
+  const { repo, sync } = await phoneWithFirstWall(backend, codes.first);
+  await repo.saveClimb({ wallKey: 'av-wall', name: 'My old draft', grade: 2, comment: '', holds: '1:start' });
+  const { log, fetchPack, importPack } = nextStubs();
+  const result = await ensureDefaults({ repo, sync, config: nextConfig(codes.second), fetchPack, importPack });
+  assert.eq([result.wall, result.board, result.problem], ['imported', 'joined', '']);
+  assert.eq((await repo.activeWall()).key, 'av-wall-2', 'the new wall is the one shown');
+  assert.eq((await repo.listWalls()).map((wall) => wall.key).sort(), ['av-wall', 'av-wall-2']);
+  assert.eq((await repo.listClimbs('av-wall')).map((climb) => climb.name).sort(), ['My old draft', 'On the board'], 'the first wall keeps its climbs');
+  assert.eq((await repo.getSyncSetup('av-wall')).code, parseBoardCode(codes.first), 'and stays on its board');
+  assert.eq((await repo.listClimbs('av-wall-2')).map((climb) => climb.name), ['On the new board'], 'the new wall has the new board\'s climbs only');
+  const again = await ensureDefaults({ repo, sync, config: nextConfig(codes.second), fetchPack, importPack });
+  assert.eq([again.wall, again.board, log.length], ['had', 'had', 2]);
+});
+
+test('new wall: a phone that deleted the first wall, or left its board, is not given the new wall or board behind its back', async () => {
+  const backend = new FakeFirebase();
+  const codes = await twoBoards(backend);
+
+  const deleted = freshPhone(backend);
+  await deleted.repo.setMetaQuietly(FIRST_MEMORY.wall, true); // it had the first wall once, and removed it
+  const quiet = nextStubs();
+  let result = await ensureDefaults({ repo: deleted.repo, sync: deleted.sync, config: nextConfig(codes.second), ...quiet });
+  assert.eq([result.wall, result.board, quiet.log.length], ['skipped', 'skipped', 0]);
+  await installDefaultWall({ repo: deleted.repo, config: nextConfig(codes.second), ...quiet });
+  result = await ensureDefaults({ repo: deleted.repo, sync: deleted.sync, config: nextConfig(codes.second), ...quiet });
+  assert.eq([result.wall, result.board], ['had', 'joined'], 'fetched by hand (Get the AV wall) it works as usual');
+
+  const left = await phoneWithFirstWall(backend, codes.first);
+  await left.sync.stop('av-wall');
+  await left.repo.setMetaQuietly(FIRST_MEMORY.board, 'stopped');
+  result = await ensureDefaults({ repo: left.repo, sync: left.sync, config: nextConfig(codes.second), ...nextStubs() });
+  assert.eq([result.wall, result.board], ['imported', 'stopped'], 'the wall comes, the board it left behind does not follow');
+  assert.eq(await left.repo.getSyncSetup('av-wall-2'), undefined);
+
+  const stillOn = await phoneWithFirstWall(backend, codes.first);
+  await stillOn.repo.setMetaQuietly(FIRST_MEMORY.board, 'stopped'); // it once left some other board, but is still on the first wall's
+  result = await ensureDefaults({ repo: stillOn.repo, sync: stillOn.sync, config: nextConfig(codes.second), ...nextStubs() });
+  assert.eq([result.wall, result.board], ['imported', 'joined']);
 });
 
 // ---- an updated wall pack reaches phones that already have the wall ----
@@ -243,7 +322,7 @@ test('wall update: a phone with the wall as first published gets the new pack on
   assert.eq((await repo.getWall('av-wall')).holds.length, 1, 'the new pack is in');
   assert.eq((await repo.getClimb(climb.id)).name, 'Mine', 'its climbs are still there');
   assert.eq((await repo.activeWall()).key, 'other', 'the wall it was on stays the current one');
-  assert.eq(await repo.getMeta(MEMORY.wallVersion), 2);
+  assert.eq(await repo.getMeta(memoryFor('av-wall').wallVersion), 2);
   assert.eq(await refreshDefaultWall({ repo, config: versioned(), fetchPack, importPack }), 'current');
   assert.eq(log.length, 2, 'and it is not fetched again');
 });
@@ -251,7 +330,7 @@ test('wall update: a phone with the wall as first published gets the new pack on
 test('wall update: a phone recorded as having version 1 is updated, one with the current version is not, and a new install records the version', async () => {
   const { repo } = freshPhone(null);
   await repo.saveWall({ ...WALL, holds: [{ id: 1, x: 0.5, y: 0.5, r: 0.02, outline: null }, { id: 2, x: 0.2, y: 0.2, r: 0.02, outline: null }] });
-  await repo.setMetaQuietly(MEMORY.wallVersion, 1);
+  await repo.setMetaQuietly(memoryFor('av-wall').wallVersion, 1);
   const { log, fetchPack, importPack } = stubs();
   assert.eq(await refreshDefaultWall({ repo, config: versioned(2), fetchPack, importPack }), 'updated');
   assert.eq(await refreshDefaultWall({ repo, config: versioned(2), fetchPack, importPack }), 'current');
@@ -261,7 +340,7 @@ test('wall update: a phone recorded as having version 1 is updated, one with the
   const fresh = freshPhone(null);
   const result = await ensureDefaults({ repo: fresh.repo, sync: fresh.sync, config: versioned(2), fetchPack, importPack });
   assert.eq(result.wall, 'imported');
-  assert.eq(await fresh.repo.getMeta(MEMORY.wallVersion), 2, 'a new install is already on the current version');
+  assert.eq(await fresh.repo.getMeta(memoryFor('av-wall').wallVersion), 2, 'a new install is already on the current version');
   assert.eq(await refreshDefaultWall({ repo: fresh.repo, config: versioned(2), fetchPack, importPack }), 'current');
 });
 
@@ -282,7 +361,7 @@ test('wall update: with no connection the wall is untouched and it is tried agai
   const { log, fetchPack, importPack } = stubs();
   assert.eq(await refreshDefaultWall({ repo, config: versioned(), fetchPack: offline, importPack }), 'failed');
   assert.eq((await repo.getWall('av-wall')).holds.length, 524, 'nothing changed');
-  assert.eq(await repo.getMeta(MEMORY.wallVersion), undefined);
+  assert.eq(await repo.getMeta(memoryFor('av-wall').wallVersion), undefined);
   assert.eq(await refreshDefaultWall({ repo, config: versioned(), fetchPack, importPack }), 'updated');
   assert.eq(log.length, 2);
 });

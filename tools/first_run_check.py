@@ -2,11 +2,12 @@
 
     tools\\.venv\\Scripts\\python.exe tools\\first_run_check.py                                   (the app on this computer)
     tools\\.venv\\Scripts\\python.exe tools\\first_run_check.py https://leanderek.github.io/SprayWall/   (the published app)
+    ... --no-account    stops after the part that needs no account: nothing is made or written anywhere
 
-A brand-new "phone" (an invisible Chrome profile) opens the app and is asked nothing: the AV wall is downloaded and imported, the AV
-board (the code in site/src/defaults.js) is joined and its climbs arrive, all with NO account. It then makes an account (as it would to
-upload) and the wall, board and climbs are still there. The board is only READ (joining reads its climbs); nothing is written to it.
-The test account is deleted at the end.
+A brand-new "phone" (an invisible Chrome profile) opens the app and is asked nothing: the default wall (site/src/defaults.js) is
+downloaded and imported, its board (the code there, if there is one) is joined and its climbs arrive, all with NO account. It then makes
+an account (as it would to upload) and the wall, board and climbs are still there. The board is only READ (joining reads its climbs);
+nothing is written to it. The test account is deleted at the end.
 """
 import json
 import random
@@ -16,6 +17,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 from browser import ROOT, Browser, Server
 
@@ -38,9 +40,19 @@ def js(phone, body):
 
 
 def settings():
+    """(project, the default wall's key, its pack, the board code or None)."""
     config = (ROOT / "site" / "src" / "sync-config.js").read_text(encoding="utf-8")
     defaults = (ROOT / "site" / "src" / "defaults.js").read_text(encoding="utf-8")
-    return re.findall(r"projectId: '([^']+)'", config)[-1], re.search(r"code: '([^']+)'", defaults).group(1).replace("-", "")
+    wall = re.search(r"wall: \{ key: '([^']+)', pack: '([^']+)'", defaults)
+    board = re.search(r"board: \{ wallKey: '[^']+', code: '([^']+)'", defaults)
+    return re.findall(r"projectId: '([^']+)'", config)[-1], wall.group(1), wall.group(2), board.group(1).replace("-", "") if board else None
+
+
+def wall_in(pack):
+    """[name, number of holds] of a wall pack file."""
+    with zipfile.ZipFile(ROOT / pack) as z:
+        data = json.loads(z.read("holds.json"))
+    return [data["name"], len(data["holds"])], [hold["id"] for hold in data["holds"][:2]]
 
 
 def post(url, body):
@@ -75,50 +87,60 @@ def delete_account(phone):
 
 
 def main():
-    project, code = settings()
+    project, key, pack, code = settings()
+    expected_wall, (first, second) = wall_in(pack)
     ending = "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(5))
     password = "first-run-pass-1"
-    wall_bits = "const w = await app.repo.getWall('av-wall'); return w ? JSON.stringify([w.name, w.holds.length]) : 'none';"
-    live = sys.argv[1] if len(sys.argv) > 1 else None
+    wall_bits = f"const w = await app.repo.getWall('{key}'); return w ? JSON.stringify([w.name, w.holds.length]) : 'none';"
+    count = f"return (await app.repo.listClimbs('{key}')).length;"
+    addresses = [word for word in sys.argv[1:] if not word.startswith("--")]
+    live = addresses[0] if addresses else None
+    with_account = "--no-account" not in sys.argv
     server = None if live else Server(8096).start()
     phone = Browser(port=9343)
     base = live or "http://localhost:8096/site/?nosw=1"
     try:
-        wall_key, expected, problem = board_climbs(project, code)
-        print(f"The AV board holds {expected} climbs (its wall key says {wall_key!r}){' ' + problem if problem else ''}")
-        check(wall_key in ("av-wall", "home-wall"), "the board in defaults.js exists and is for the AV wall, and can be read with no account")
+        expected = 0
+        if code:
+            wall_key, expected, problem = board_climbs(project, code)
+            print(f"The board holds {expected} climbs (its wall key says {wall_key!r}){' ' + problem if problem else ''}")
+            check(wall_key == key, "the board in defaults.js exists and is for the default wall, and can be read with no account")
+        else:
+            print("defaults.js has no board for this wall yet")
 
         print("A brand-new phone: nothing is asked")
         phone.go(base)
         started = time.time()
         phone.wait_for("!!document.querySelector('.bar')", seconds=60, what="the app")
         check(phone.eval("!document.querySelector('.dialog')"), "no account dialog, no question of any kind")
-        deadline = time.time() + 60  # the wall is downloaded, then the board is joined, then its climbs are fetched
-        while time.time() < deadline and js(phone, "return (await app.repo.listClimbs('av-wall')).length;") != expected:
+        deadline = time.time() + 90  # the wall is downloaded, then the board is joined, then its climbs are fetched
+        while time.time() < deadline and (js(phone, wall_bits) == "none" or js(phone, count) != expected):
             time.sleep(0.5)
-        print(f"       the shared climbs were there {time.time() - started:.1f} s after opening the app")
-        check(js(phone, wall_bits) == '["AV wall",525]', "the AV wall was downloaded and imported by itself (525 holds)")
-        check(js(phone, "return (await app.repo.getSyncSetup('av-wall'))?.code;") == code, "and the AV board was joined by itself")
-        got = js(phone, "return (await app.repo.listClimbs('av-wall')).length;")
+        print(f"       ready {time.time() - started:.1f} s after opening the app")
+        check(json.loads(js(phone, wall_bits)) == expected_wall, f"the default wall was downloaded and imported by itself ({expected_wall[0]}, {expected_wall[1]} holds)")
+        check(js(phone, f"return (await app.repo.getSyncSetup('{key}'))?.code ?? null;") == code, "and its board was joined by itself" if code else "and there is no board to join")
+        got = js(phone, count)
         check(got == expected, f"the shared climbs are already there ({got} of {expected})")
         check(phone.eval("document.querySelectorAll('.row').length") == expected, "and they are in the list")
-        check(js(phone, "return (await app.repo.activeWall()).key;") == "av-wall", "the AV wall is the wall being climbed on")
+        check(js(phone, "return (await app.repo.activeWall()).key;") == key, "it is the wall being climbed on")
         check(js(phone, "return await app.sync.account();") is None, "and there is no account")
 
-        print("Uploading is what needs an account")
-        refused = js(phone, "const c = await app.repo.saveClimb({ wallKey: 'av-wall', name: 'Mine', grade: 3, comment: '', holds: '1:start,2:finish' }); return await app.sync.upload(c.id);")
-        check(refused.startswith("ERROR signin"), f"a draft cannot be uploaded without one ({refused.strip()[:70]})")
-        name = f"first-run-{ending}"
-        made = js(phone, "return await app.sync.signUp(%r, %r);" % (name, password))
-        check(made == name, "an account made afterwards works")
-        check(js(phone, "return (await app.repo.getClimb((await app.repo.listClimbs('av-wall')).find((c) => c.name === 'Mine').id)).author;") == name, "the draft made before it is now the new username's")
-        check(js(phone, "return (await app.repo.listClimbs('av-wall')).length;") == expected + 1, "and the board and its climbs are still there")
-        check(js(phone, "return (await app.repo.getSyncSetup('av-wall'))?.code;") == code, "joined to the same board")
+        if with_account:
+            print("Uploading is what needs an account")
+            refused = js(phone, f"const c = await app.repo.saveClimb({{ wallKey: '{key}', name: 'Mine', grade: 3, comment: '', holds: '{first}:start,{second}:finish' }}); return await app.sync.upload(c.id);")
+            check(refused.startswith("ERROR signin" if code else "ERROR"), f"a draft cannot be uploaded without one ({refused.strip()[:70]})")
+            name = f"first-run-{ending}"
+            made = js(phone, "return await app.sync.signUp(%r, %r);" % (name, password))
+            check(made == name, "an account made afterwards works")
+            check(js(phone, f"return (await app.repo.getClimb((await app.repo.listClimbs('{key}')).find((c) => c.name === 'Mine').id)).author;") == name, "the draft made before it is now the new username's")
+            check(js(phone, count) == expected + 1, "and the climbs are still there")
+            check(js(phone, f"return (await app.repo.getSyncSetup('{key}'))?.code ?? null;") == code, "on the same board" if code else "still with no board")
 
         print("Cleaning up")
         errors = phone.console_errors()
         check(not errors, f"no errors in the browser ({len(errors)}) {errors[:2]}")
-        check(delete_account(phone) == 200, "the test account was removed again")
+        if with_account:
+            check(delete_account(phone) == 200, "the test account was removed again")
     finally:
         phone.close()
         if server:
